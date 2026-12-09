@@ -14,14 +14,15 @@ La start-up AgriTech *Fruits!* veut identifier des fruits à partir de photos. C
 
 ## Résultats mesurés
 
-Mesures locales (WSL Ubuntu, 4 cores) sur le jeu Fruits-360 :
+Mesures sur le jeu Fruits-360 (local : WSL Ubuntu, 4 cores ; cloud : AWS EMR, Paris) :
 
 | Exécution | Images | Classes | k pour 90 % de variance | Durée |
 | --- | --- | --- | --- | --- |
 | `src/pipeline.py`, tirage aléatoire dans `Test` | 3 000 | 131 | 170 | 56 s (extraction 26 s, PCA 15 s) |
 | `notebooks/P8_notebook.ipynb`, section 3 | 1 492 | 10 | 44 | extraction 17 s, PCA 5 s |
+| `notebooks/P8_notebook.ipynb`, section 4.10, sur EMR (emr-7.14.0, 2 × `m5.xlarge`, 8 cores) | 22 688 | 131 | 185 | extraction 353 s, PCA 16,5 s |
 
-Ces valeurs de k dépendent de l'échantillon : sur la totalité des 22 688 images de `Test`, elles seront différentes.
+Ces valeurs de k dépendent de l'échantillon. Sur la totalité des 22 688 images de `Test` (exécution EMR du 9 décembre 2026), il faut k = 185 composantes pour 90 % de la variance. Le notebook exécuté sur le cluster est `notebooks/P8_notebook_executed_EMR.ipynb`.
 
 ## Lancer en local
 
@@ -65,8 +66,9 @@ Sorties dans le dossier `--output` : `Results/` (features, 1 280 valeurs), `Resu
 | `src/pipeline.py` | chaîne complète en un script (local ou cluster) : orchestration Spark et extraction des features |
 | `src/pipeline_utils.py` | fonctions pures du pipeline (choix de k, décodage des images, contrôles, arguments), sans Spark ni TensorFlow ; testées unitairement |
 | `notebooks/P8_notebook.ipynb` | notebook explicatif |
+| `notebooks/P8_notebook_executed_EMR.ipynb` | le même notebook, exécuté sur le cluster EMR (sorties de la section 4.10) |
 | `requirements.txt` | versions figées : PySpark 3.5.3, TensorFlow CPU 2.16.2, Keras 3.5.0, NumPy 1.26.4, pandas 2.2.3, PyArrow 17.0.0, Pillow 10.4.0 |
-| `aws/` | scripts de déploiement sur AWS EMR, fournis à titre de référence |
+| `aws/` | déploiement sur AWS EMR : `aws_steps.sh` (commandes testées, étape par étape) et `bootstrap-emr.sh` ; `emr_create_cluster.sh` et `emr_bootstrap.sh` sont d'anciennes versions (EMR 6.3.0) |
 | `.gitignore`, `.gitattributes` | exclusions (données, résultats, clés, environnements) ; fins de ligne LF pour les scripts `.sh` |
 | `.pre-commit-config.yaml`, `ruff.toml`, `requirements-dev.txt` | contrôles locaux à chaque commit (voir « Contribuer ») |
 | `.github/workflows/ci.yml` | intégration continue sur GitHub Actions |
@@ -76,7 +78,7 @@ Sorties dans le dossier `--output` : `Results/` (features, 1 280 valeurs), `Resu
 
 - [x] Chaîne PySpark complète : chargement, extraction MobileNetV2, broadcast des poids, centrage, PCA, validation
 - [x] Exécution et vérification en local (voir « Résultats mesurés »)
-- [ ] Exécution sur un cluster cloud : approche à définir. Les scripts de `aws/` (EMR, S3) n'ont **pas** été exécutés.
+- [x] Exécution sur un cluster cloud : AWS EMR 7.14.0 en région eu-west-3 (Paris), 22 688 images, résultats écrits dans S3. Commandes dans `aws/aws_steps.sh`.
 - [ ] Retour critique sur la solution
 - [ ] Support de présentation
 

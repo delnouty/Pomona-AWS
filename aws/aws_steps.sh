@@ -58,7 +58,7 @@ aws s3 ls s3://$BUCKET/Test/ --recursive --summarize | tail -2
 ######################################################################
 cd ~/p8/my-p8
 cp ../p8-notebook-road/bootstrap-emr.sh .
-cat bootstrap-emr.sh                        # read it: 5 commands
+cat bootstrap-emr.sh                        # read it: 6 commands
 aws s3 cp bootstrap-emr.sh s3://$BUCKET/bootstrap-emr.sh
 
 ######################################################################
@@ -77,15 +77,40 @@ git add bootstrap-emr.sh && git commit -m "Add the EMR bootstrap script"
 # Step 13 - Create the cluster
 ######################################################################
 source ~/p8/aws.env
+# Tested on emr-7.14.0 (9 Dec 2026). Compared with the textbook, spark-defaults adds:
+#  - spark.pyspark.* / PYSPARK_PYTHON = /usr/bin/python3: EMR 7.14 runs PySpark with python3.11,
+#    but the bootstrap installs TensorFlow for python3 (3.9) -> "No module named 'tensorflow'".
+#  - executor 6g + 2g overhead: the EMR default (~9.5g + overhead) does not fit next to the
+#    Livy driver on a core node, so only ONE executor (one machine) would work.
 cat > ~/p8/emr-config.json <<EOF
 [
   {"Classification": "jupyter-s3-conf",
    "Properties": {"s3.persistence.enabled": "true", "s3.persistence.bucket": "$BUCKET"}},
   {"Classification": "spark-defaults",
-   "Properties": {"spark.sql.execution.arrow.maxRecordsPerBatch": "256"}}
+   "Properties": {"spark.sql.execution.arrow.maxRecordsPerBatch": "256",
+                  "spark.pyspark.python": "/usr/bin/python3",
+                  "spark.pyspark.driver.python": "/usr/bin/python3",
+                  "spark.yarn.appMasterEnv.PYSPARK_PYTHON": "/usr/bin/python3",
+                  "spark.executorEnv.PYSPARK_PYTHON": "/usr/bin/python3",
+                  "spark.executor.memory": "6g",
+                  "spark.executor.memoryOverhead": "2g",
+                  "spark.executor.cores": "4"}}
 ]
 EOF
 cat ~/p8/emr-config.json                    # your bucket name must appear
+
+# One step run on the primary node once applications are installed: JupyterHub waits only
+# 60 s for a new Spark session, too short for the first start ("Session 0 did not start up
+# in 60 seconds"). Raise it to 300 s.
+cat > ~/p8/emr-steps.json <<'EOF'
+[
+  {"Type": "CUSTOM_JAR", "Name": "jupyter-livy-timeout", "ActionOnFailure": "CONTINUE",
+   "Jar": "command-runner.jar",
+   "Args": ["sudo", "sed", "-i",
+            "s/startup_timeout_seconds\": *60/startup_timeout_seconds\": 300/",
+            "/etc/jupyter/conf/config.json"]}
+]
+EOF
 
 aws emr list-release-labels --filters Prefix=emr-7 --query 'ReleaseLabels[0]' --output text
 
@@ -99,6 +124,7 @@ CLUSTER_ID=$(aws emr create-cluster \
   --ec2-attributes KeyName=p8-emr-key \
   --bootstrap-actions Path=s3://$BUCKET/bootstrap-emr.sh,Name=install-python-libs \
   --configurations file://$HOME/p8/emr-config.json \
+  --steps file://$HOME/p8/emr-steps.json \
   --log-uri s3://$BUCKET/logs/ \
   --auto-termination-policy IdleTimeout=3600 \
   --query ClusterId --output text)
@@ -135,13 +161,18 @@ ssh -i ~/.ssh/p8-emr-key.pem -N -L 9443:localhost:9443 -L 18080:localhost:18080 
 ######################################################################
 # Step 21 - Collect the results
 ######################################################################
+# While the cluster still runs: check the 3 result folders are complete (a missing one can
+# be rewritten without starting a new cluster), then save and download the notebook.
 aws s3 ls s3://$BUCKET/ --recursive | grep _SUCCESS           # the 3 result folders are complete
+# After Step 23 (the cluster is not needed for this):
 aws s3 cp --recursive s3://$BUCKET/Results_PCA_variance ~/p8/my-p8/data/variance_emr
 
 ######################################################################
 # Step 23 - Terminate the cluster
 ######################################################################
-source ~/p8/aws.env ~/p8/cluster.env
+# Two separate commands: "source a b" reads only a (b becomes an argument) and CLUSTER_ID stays empty
+source ~/p8/aws.env
+source ~/p8/cluster.env
 aws emr terminate-clusters --cluster-ids $CLUSTER_ID
 aws emr wait cluster-terminated --cluster-id $CLUSTER_ID
 aws emr list-clusters --active
