@@ -12,3 +12,7 @@ force-exclude = true
 [lint]
 # E : style pycodestyle, F : erreurs pyflakes, I : ordre des imports
 select = ["E", "F", "I"]
+
+[lint.per-file-ignores]
+# Générateur de la présentation : les textes des diapositives restent sur une ligne.
+"docs/deck/*.py" = ["E501"]
